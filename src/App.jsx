@@ -1,80 +1,127 @@
 import React, { useState, useEffect } from 'react';
-import Gallery from './pages/Gallery';
-import NFTDetails from './pages/NFTDetails';
+import axios from 'axios';
 import './App.css';
+import SearchBar from './components/SearchBar';
+import WeatherDisplay from './components/WeatherDisplay';
+import LoadingSpinner from './components/LoadingSpinner';
+import ErrorMessage from './components/ErrorMessage';
+
+const API_KEY = 'b728c4feb080ddc01b446114991fcda8'; // Get one from openweathermap.org
+const BASE_URL = 'https://api.openweathermap.org/data/2.5/weather';
 
 function App() {
-  const [currentPage, setCurrentPage] = useState('gallery');
-  const [selectedNFT, setSelectedNFT] = useState(null);
-  const [showDetailsModal, setShowDetailsModal] = useState(false);
+  const [city, setCity] = useState('');
+  const [weatherData, setWeatherData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [lastSearchedCity, setLastSearchedCity] = useState('');
 
-  // Create elegant background pattern
-  useEffect(() => {
-    const bg = document.createElement('div');
-    bg.className = 'elegant-bg';
-    const grid = document.createElement('div');
-    grid.className = 'bg-grid';
-    bg.appendChild(grid);
-    document.querySelector('.app')?.insertAdjacentElement('afterbegin', bg);
-    
-    return () => bg.remove();
-  }, []);
+  const fetchWeatherData = async (cityName) => {
+    if (!cityName.trim()) return;
 
-  const handleViewDetails = (nft) => {
-    setSelectedNFT(nft);
-    setShowDetailsModal(true);
-    // Prevent body scrolling when modal is open
-    document.body.style.overflow = 'hidden';
-  };
+    setLoading(true);
+    setError(null);
+    setWeatherData(null);
+    setLastSearchedCity(cityName);
 
-  const handleCloseDetails = () => {
-    setShowDetailsModal(false);
-    setSelectedNFT(null);
-    // Re-enable body scrolling
-    document.body.style.overflow = 'auto';
-  };
+    try {
+      const response = await axios.get(BASE_URL, {
+        params: {
+          q: cityName,
+          appid: API_KEY,
+          units: 'metric' // For Celsius, use 'imperial' for Fahrenheit
+        }
+      });
 
-  // Close modal on escape key
-  useEffect(() => {
-    const handleEscape = (e) => {
-      if (e.key === 'Escape') {
-        handleCloseDetails();
-      }
-    };
-
-    if (showDetailsModal) {
-      document.addEventListener('keydown', handleEscape);
+      setWeatherData(response.data);
+      setCity('');
+    } catch (err) {
+      handleApiError(err);
+    } finally {
+      setLoading(false);
     }
+  };
 
-    return () => {
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [showDetailsModal]);
+  const handleApiError = (error) => {
+    if (error.response) {
+      switch (error.response.data.cod) {
+        case '404':
+          setError(`City "${lastSearchedCity}" not found. Please check the spelling and try again.`);
+          break;
+        case '401':
+          setError('Invalid API key. Please check your API configuration.');
+          break;
+        case '429':
+          setError('API rate limit exceeded. Please try again in a few minutes.');
+          break;
+        default:
+          setError(`Error: ${error.response.data.message || 'Unknown error occurred'}`);
+      }
+    } else if (error.request) {
+      setError('Network error. Please check your internet connection and try again.');
+    } else {
+      setError('An unexpected error occurred. Please try again.');
+    }
+  };
+
+  const handleRetry = () => {
+    if (lastSearchedCity) {
+      fetchWeatherData(lastSearchedCity);
+    }
+  };
+
+  const handleSearch = (cityName) => {
+    fetchWeatherData(cityName);
+  };
+
+  // Optional: Fetch weather for a default city on initial load
+  useEffect(() => {
+    fetchWeatherData('London');
+  }, []);
 
   return (
     <div className="app">
-      {currentPage === 'gallery' && (
-        <Gallery onViewDetails={handleViewDetails} />
-      )}
-      
-      {/* NFT Details Modal */}
-      <div className={`details-modal ${showDetailsModal ? 'active' : ''}`}>
-        <div className="details-modal-content">
-          <button 
-            className="modal-close-btn"
-            onClick={handleCloseDetails}
-            aria-label="Close"
-          >
-            ×
-          </button>
-          {selectedNFT && (
-            <NFTDetails 
-              nft={selectedNFT} 
-              onBack={handleCloseDetails}
+      <header className="app-header">
+        <h1 className="app-title">🌤️ Weather Info Dashboard</h1>
+        <p className="app-subtitle">Get real-time weather information for any city</p>
+      </header>
+
+      <main className="app-main">
+        <SearchBar
+          city={city}
+          setCity={setCity}
+          onSearch={handleSearch}
+          loading={loading}
+        />
+
+        <div className="content-area">
+          {loading && <LoadingSpinner />}
+          
+          {error && !loading && (
+            <ErrorMessage 
+              message={error} 
+              onRetry={handleRetry}
             />
           )}
+          
+          {weatherData && !loading && !error && (
+            <WeatherDisplay data={weatherData} />
+          )}
         </div>
-      </div>
+
+        {weatherData && !loading && !error && (
+          <div className="last-updated">
+            <p>Last updated: {new Date(weatherData.dt * 1000).toLocaleTimeString()}</p>
+          </div>
+        )}
+      </main>
+
+      <footer className="app-footer">
+        <p>Powered by OpenWeatherMap API</p>
+        <p className="footer-note">
+          Note: Free tier API has rate limits. Please use responsibly.
+        </p>
+      </footer>
     </div>
   );
 }
